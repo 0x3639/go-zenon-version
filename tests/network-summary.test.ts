@@ -63,6 +63,11 @@ test('a known pre-release is counted beside published-release adoption, not in p
   // GitHub can mark a version without a suffix as a pre-release.
   assert.deepEqual(versionSummary([node('v0.0.10'), node('v1.0.0')], published, rc('v1.0.0')),
     { target: 'v0.0.10', kind: 'published', count: 1, denominator: 2, percent: 50, prerelease: { version: 'v1.0.0', count: 1 } });
+  // A missing "v" or build metadata doesn't make it a different version.
+  for (const [reported, listed] of [['1.0.0-rc1', 'v1.0.0-rc1'], ['v1.0.0+dirty', 'v1.0.0']]) {
+    const summary = versionSummary([node('v0.0.10'), node(reported)], published, rc(listed));
+    assert.equal(summary.kind, 'published', reported); assert.equal(summary.prerelease?.count, 1, reported);
+  }
   // The count ignores build metadata, so the label must too.
   for (const builds of [['v1.0.0-rc1', 'v1.0.0-rc1+dirty'], ['v1.0.0-rc1+dirty', 'v1.0.0-rc1']])
     assert.deepEqual(versionSummary(builds.map(v => node(v)), published, rc('v1.0.0-rc1')).prerelease, { version: 'v1.0.0-rc1', count: 2 });
