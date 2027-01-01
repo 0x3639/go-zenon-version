@@ -187,11 +187,11 @@ func TestPrereleaseCacheAndFailures(t *testing.T) {
 		want     string
 	}{
 		{"none yet", 0, 200, `[]`, 1, ""},
-		{"none is cached too", 23 * time.Hour, 200, `[{"tag_name":"v1.0.0-rc1","prerelease":true}]`, 1, ""},
-		{"found after a day", 24 * time.Hour, 200, `[{"tag_name":"v1.0.0-rc1","prerelease":true}]`, 2, "v1.0.0-rc1"},
-		{"cached", 47 * time.Hour, 200, `[]`, 2, "v1.0.0-rc1"},
-		{"kept on failure", 48 * time.Hour, 403, `{}`, 3, "v1.0.0-rc1"},
-		{"retried on the next scan", 48*time.Hour + time.Minute, 200, `[{"tag_name":"v1.0.0-rc2","prerelease":true}]`, 4, "v1.0.0-rc2"},
+		{"none is cached too", 59 * time.Minute, 200, `[{"tag_name":"v1.0.0-rc1","prerelease":true}]`, 1, ""},
+		{"found after an hour", time.Hour, 200, `[{"tag_name":"v1.0.0-rc1","prerelease":true}]`, 2, "v1.0.0-rc1"},
+		{"cached", 119 * time.Minute, 200, `[]`, 2, "v1.0.0-rc1"},
+		{"kept on failure", 2 * time.Hour, 403, `{}`, 3, "v1.0.0-rc1"},
+		{"retried on the next scan", 2*time.Hour + time.Minute, 200, `[{"tag_name":"v1.0.0-rc2","prerelease":true}]`, 4, "v1.0.0-rc2"},
 	} {
 		status, body = step.status, step.body
 		current = data.refreshPrerelease(context.Background(), client, published, current, start.Add(step.after))

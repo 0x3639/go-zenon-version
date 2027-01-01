@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -50,7 +51,7 @@ func TestMergeVersionEvidence(t *testing.T) {
 		{"handshake version, then bare peer name", report("p2p", "v0.0.10 znn-node"), report("peer", "znn-node"),
 			want{unknown, "peer", false, 1}, want{"v0.0.10", "p2p", false, 1}},
 		{"peer version, then bare handshake name", report("peer", "v0.0.10 znn-node"), report("p2p", "znn-node"),
-			want{unknown, "p2p", false, 1}, want{unknown, "p2p", false, 0}},
+			want{unknown, "p2p", false, 1}, want{"v0.0.10", "peer", false, 1}},
 		{"peer version, then bare peer name", report("peer", "v0.0.10 znn-node"), report("peer", "znn-node"),
 			want{unknown, "peer", false, 1}, want{"v0.0.10", "peer", false, 1}},
 		{"handshake version and an unnamed peer", report("p2p", "v0.0.10 znn-node"), report("peer", ""),
@@ -117,6 +118,29 @@ func TestBareNameAfterRetractionStaysUnknown(t *testing.T) {
 	}
 }
 
+// v1.0.0-rc1 announces a bare name and rc2 announces its version. Until a new
+// handshake succeeds, peers are the only ones who know about the upgrade.
+func TestUpgradeIsShownBeforeTheNextHandshake(t *testing.T) {
+	const stamp = "2027-01-01T13:00:00Z"
+	peer := newNode("key", "8.8.8.8", "", "", "")
+	nodes := map[string]Node{}
+	check := func(step, version, evidence, handshake string) {
+		t.Helper()
+		got := nodes["key"]
+		if (got.Version == nil) != (version == "") || got.Version != nil && *got.Version != version || got.Evidence != evidence || got.Handshake.Status != handshake {
+			t.Fatalf("%s: version %v from %q with %s handshake, want %q from %q with %s", step, got.Version, got.Evidence, got.Handshake.Status, version, evidence, handshake)
+		}
+	}
+	recordHandshake(nodes, peer, "znn-node", nil, stamp)
+	check("before the upgrade", "", "p2p", "confirmed")
+	recordHandshake(nodes, peer, "", errors.New("timed out"), stamp)
+	check("restarting", "", "p2p", "failed")
+	mergeNode(nodes, newNode("key", "8.8.8.8", "v1.0.0-rc2 znn-node", "seed", "peer"))
+	check("reported by a peer", "v1.0.0-rc2", "peer", "failed")
+	recordHandshake(nodes, peer, "v1.0.0-rc2 znn-node", nil, stamp)
+	check("after the next handshake", "v1.0.0-rc2", "p2p", "confirmed")
+}
+
 // Scans every 10 minutes merge the same reports after one first observation.
 // Returns how long after it the node's version first changed.
 func scansUntilVersionChanges(first Node, reports ...Node) time.Duration {
@@ -140,23 +164,24 @@ func scansUntilVersionChanges(first Node, reports ...Node) time.Duration {
 	return 0
 }
 
-func TestHeldEvidenceExpires(t *testing.T) {
+func TestWhenHeldEvidenceIsReplaced(t *testing.T) {
 	report := func(evidence, name string) Node { return newNode("key", "8.8.8.8", name, evidence, evidence) }
 	for _, tc := range []struct {
 		name    string
 		first   Node
 		reports []Node
+		want    time.Duration
 	}{
 		{"RPC goes away", report("rpc", "v1.0.0-rc1 znn-node"),
-			[]Node{report("peer", "znn-node"), report("p2p", "znn-node"), report("discovery", "")}},
+			[]Node{report("peer", "znn-node"), report("p2p", "znn-node"), report("discovery", "")}, 24 * time.Hour},
 		// After an upgrade only other peers can reach the node, so the bare
-		// handshake must not hide the version they report for good.
+		// handshake must not hide the version they report.
 		{"upgrade behind a closed port", report("p2p", "znn-node"),
-			[]Node{report("peer", "v1.0.0 znn-node"), report("discovery", "")}},
+			[]Node{report("peer", "v1.0.0 znn-node"), report("discovery", "")}, 10 * time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := scansUntilVersionChanges(tc.first, tc.reports...); got != 24*time.Hour {
-				t.Fatalf("version changed after %s, want 24h (0s means never)", got)
+			if got := scansUntilVersionChanges(tc.first, tc.reports...); got != tc.want {
+				t.Fatalf("version changed after %s, want %s (0s means never)", got, tc.want)
 			}
 		})
 	}

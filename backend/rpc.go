@@ -162,14 +162,14 @@ type githubRelease struct {
 	Prerelease bool   `json:"prerelease"`
 }
 
-func lookupDue(checkedAt string, at time.Time) bool {
+func lookupDue(checkedAt string, every time.Duration, at time.Time) bool {
 	checked, err := time.Parse(time.RFC3339, checkedAt)
-	return err != nil || at.Before(checked) || at.Sub(checked) >= 24*time.Hour
+	return err != nil || at.Before(checked) || at.Sub(checked) >= every
 }
 
 func releaseNeedsRefresh(release *Release, at time.Time) bool {
 	// A deployment changing the source must not retain a fresh cache from the old repository.
-	return release == nil || !strings.HasPrefix(release.URL, releaseTagURL) || lookupDue(release.CheckedAt, at)
+	return release == nil || !strings.HasPrefix(release.URL, releaseTagURL) || lookupDue(release.CheckedAt, 24*time.Hour, at)
 }
 
 func fetchGitHub(ctx context.Context, client *http.Client, address string, target any) bool {
@@ -229,9 +229,10 @@ func fetchLatestPrerelease(ctx context.Context, client *http.Client) (*Release, 
 }
 
 // refreshPrerelease returns the pre-release to publish beside the published
-// release, or nil. It looks at most once a day and keeps current on failure.
+// release, or nil. It keeps current on failure. It looks every hour, because
+// peers running a pre-release it has not seen take over the adoption headline.
 func (s *store) refreshPrerelease(ctx context.Context, client *http.Client, published, current *Release, at time.Time) *Release {
-	if published != nil && lookupDue(s.prereleaseCheckedAt, at) {
+	if published != nil && lookupDue(s.prereleaseCheckedAt, time.Hour, at) {
 		if found, ok := fetchLatestPrerelease(ctx, client); ok {
 			current, s.prereleaseCheckedAt = found, at.UTC().Format(time.RFC3339)
 		}
