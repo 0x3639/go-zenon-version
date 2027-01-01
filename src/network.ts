@@ -91,7 +91,7 @@ export function compareVersions(a: string, b: string): number {
     const an = /^\d+$/.test(ai[i]), bn = /^\d+$/.test(bi[i]);
     if (an && bn) return Number(ai[i]) - Number(bi[i]);
     if (an !== bn) return an ? -1 : 1;
-    return ai[i].localeCompare(bi[i]);
+    return ai[i] < bi[i] ? -1 : 1;
   }
   return 0;
 }

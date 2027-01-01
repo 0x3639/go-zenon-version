@@ -45,7 +45,9 @@ func (f *frontier) observe(n Node) bool {
 	}
 	key := candidateKey(n)
 	if old, exists := f.Candidates[key]; exists {
-		old.Node.LastSeen = n.LastSeen
+		// A node can keep an older observation time than its latest handshake.
+		// These are all UTC RFC 3339, so they compare as strings.
+		old.Node.LastSeen = max(old.Node.LastSeen, n.LastSeen)
 		f.Candidates[key] = old
 		return false
 	}

@@ -186,14 +186,17 @@ func supersedes(old, n Node) bool {
 		// does not contradict what the node's own RPC said.
 		return n.Version != nil
 	}
-	if n.Evidence == "p2p" {
+	switch {
+	case n.Evidence == "p2p":
 		return true
-	}
-	// A referral, or a peer listed without a name, says nothing about software.
-	if n.Name == "" && old.Version != nil {
+	case n.Evidence == "discovery":
+		// A referral says nothing about software. Refreshing a name it did not
+		// carry would keep an outdated handshake ahead of peers' reports for good.
+		return old.Evidence == "discovery"
+	case n.Name == "" && old.Name != "":
+		// Nor does a peer listed without a name.
 		return false
-	}
-	if n.Evidence == "peer" && old.Evidence == "p2p" {
+	case old.Evidence == "p2p":
 		// A handshake outranks a peer's report, unless the node has since dropped
 		// the version from its name: it probably upgraded.
 		return old.Version != nil && n.Version == nil

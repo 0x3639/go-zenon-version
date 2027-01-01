@@ -59,6 +59,16 @@ func TestMergeVersionEvidence(t *testing.T) {
 			want{"v0.0.10", "peer", false, 0}, want{"v0.0.10", "peer", false, 1}},
 		{"handshake and peer versions", report("p2p", "v0.0.10 znn-node"), report("peer", "v0.0.9 znn-node"),
 			want{"v0.0.10", "p2p", false, 0}, want{"v0.0.10", "p2p", false, 1}},
+		{"bare handshake name and a referral", report("p2p", "znn-node"), report("discovery", ""),
+			want{unknown, "p2p", false, 0}, want{unknown, "p2p", false, 1}},
+		{"bare peer name and a referral", report("peer", "znn-node"), report("discovery", ""),
+			want{unknown, "peer", false, 0}, want{unknown, "peer", false, 1}},
+		{"bare peer name and an unnamed peer", report("peer", "znn-node"), report("peer", ""),
+			want{unknown, "peer", false, 0}, want{unknown, "peer", false, 1}},
+		{"two referrals", report("discovery", ""), report("discovery", ""),
+			want{unknown, "discovery", false, 1}, want{unknown, "discovery", false, 1}},
+		{"a referral and an unnamed peer", report("discovery", ""), report("peer", ""),
+			want{unknown, "peer", false, 1}, want{unknown, "peer", false, 0}},
 		{"bare names only", report("peer", "znn-node"), report("p2p", "znn-node"),
 			want{unknown, "p2p", false, 1}, want{unknown, "p2p", false, 0}},
 	} {
@@ -84,6 +94,9 @@ func TestMergeVersionEvidence(t *testing.T) {
 				if (got.Commit != nil) != order.want.commit {
 					t.Errorf("commit = %v, want present %v", got.Commit, order.want.commit)
 				}
+				if got.Name == "" && order.first.Name+order.second.Name != "" {
+					t.Error("lost the announced name")
+				}
 				if got.LastSeen != stamps[order.want.seen] {
 					t.Errorf("LastSeen = %s, want %s", got.LastSeen, stamps[order.want.seen])
 				}
@@ -104,30 +117,47 @@ func TestBareNameAfterRetractionStaysUnknown(t *testing.T) {
 	}
 }
 
-func TestRPCVersionExpiresAfterRPCGoesAway(t *testing.T) {
+// Scans every 10 minutes merge the same reports after one first observation.
+// Returns how long after it the node's version first changed.
+func scansUntilVersionChanges(first Node, reports ...Node) time.Duration {
 	start := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
-	stamped := func(evidence, name string, at time.Time) Node {
-		n := newNode("key", "8.8.8.8", name, evidence, evidence)
-		n.LastSeen = at.Format(time.RFC3339)
-		return n
-	}
-	nodes := map[string]Node{}
-	mergeNode(nodes, stamped("rpc", "v1.0.0-rc1 znn-node", start))
-	// Scans every 10 minutes keep seeing the node, but never its RPC.
-	for at := start.Add(10 * time.Minute); at.Sub(start) <= 25*time.Hour; at = at.Add(10 * time.Minute) {
+	first.LastSeen = start.Format(time.RFC3339)
+	nodes := map[string]Node{first.ID: first}
+	for age := 10 * time.Minute; age <= 72*time.Hour; age += 10 * time.Minute {
 		saved := []Node{}
 		for _, n := range nodes {
 			saved = append(saved, n)
 		}
-		nodes = recentNodes(saved, at)
-		mergeNode(nodes, stamped("peer", "znn-node", at))
-		mergeNode(nodes, stamped("p2p", "znn-node", at))
-		known := nodes["key"].Version != nil
-		if want := at.Sub(start) < 24*time.Hour; known != want {
-			t.Fatalf("%s after the last RPC read: version known = %v, want %v", at.Sub(start), known, want)
+		nodes = recentNodes(saved, start.Add(age))
+		for _, n := range reports {
+			n.LastSeen = start.Add(age).Format(time.RFC3339)
+			mergeNode(nodes, n)
+		}
+		if got := nodes[first.ID].Version; (got == nil) != (first.Version == nil) {
+			return age
 		}
 	}
-	if got := nodes["key"]; got.Evidence != "p2p" {
-		t.Fatalf("evidence = %q, want the handshake", got.Evidence)
+	return 0
+}
+
+func TestHeldEvidenceExpires(t *testing.T) {
+	report := func(evidence, name string) Node { return newNode("key", "8.8.8.8", name, evidence, evidence) }
+	for _, tc := range []struct {
+		name    string
+		first   Node
+		reports []Node
+	}{
+		{"RPC goes away", report("rpc", "v1.0.0-rc1 znn-node"),
+			[]Node{report("peer", "znn-node"), report("p2p", "znn-node"), report("discovery", "")}},
+		// After an upgrade only other peers can reach the node, so the bare
+		// handshake must not hide the version they report for good.
+		{"upgrade behind a closed port", report("p2p", "znn-node"),
+			[]Node{report("peer", "v1.0.0 znn-node"), report("discovery", "")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := scansUntilVersionChanges(tc.first, tc.reports...); got != 24*time.Hour {
+				t.Fatalf("version changed after %s, want 24h (0s means never)", got)
+			}
+		})
 	}
 }

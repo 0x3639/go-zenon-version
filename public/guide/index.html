@@ -120,7 +120,7 @@
 <td>Discovery alone does not establish a successful TCP hello or a known version.</td>
 </tr>
 </tbody></table>
-<p>A version from <strong>Direct RPC</strong> is kept when later reports carry no version, with <code>lastSeen</code> left at the RPC observation, and expires 24 hours after it. A version known only from an announced name is not kept: a node that announced <code>v0.0.10 znn-node</code> and now announces <code>znn-node</code> has probably upgraded, so it becomes unknown.</p>
+<p>A version from <strong>Direct RPC</strong> is kept when later reports carry no version, with <code>lastSeen</code> left at the RPC observation, and expires 24 hours after it. A version known only from an announced name is not kept: a node that announced <code>v0.0.10 znn-node</code> and now announces <code>znn-node</code> has probably upgraded, so it becomes unknown. A handshake outranks what other peers report, so a node that upgrades behind a closed port can stay unknown until its last handshake is 24 hours old.</p>
 <p><code>lastDiscoveryAt</code>, when present, records a direct authenticated UDP response. It is separate from the TCP handshake result. The service does not synchronize blocks or complete the chain-status exchange to validate a genesis hash.</p>
 <h2>Connection results and hidden nodes</h2>
 <p><strong>Handshake confirmed</strong> means the latest recorded attempt succeeded for the displayed IP and TCP port. <strong>Handshake unsuccessful</strong> means an attempt timed out or was declined. <strong>No P2P result</strong> means there is no matching direct result for that endpoint in the snapshot. Older snapshots can identify a successful hello through <code>evidence: &quot;p2p&quot;</code> without detailed attempt history.</p>

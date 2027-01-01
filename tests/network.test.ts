@@ -18,6 +18,8 @@ test('sorts numeric versions and prereleases correctly', () => {
   assert.ok(compareVersions('v0.0.9', 'v0.0.9-rc.2') > 0);
   assert.ok(compareVersions('v0.0.9-rc.10', 'v0.0.9-rc.2') > 0);
   assert.equal(compareVersions('v0.0.9+abc', 'v0.0.9+def'), 0);
+  // ASCII order, as SemVer and the discovery service use.
+  assert.ok(compareVersions('v1.0.0-RC1', 'v1.0.0-alpha') < 0);
 });
 test('automatic probes reject non-public addresses and URL-shaped input', () => {
   for (const ip of ['127.0.0.1', '10.2.3.4', '172.31.0.5', '169.254.169.254', '192.168.1.1', '100.64.0.1', '224.0.0.1', '255.255.255.255', '192.0.2.4', '198.51.100.2', '203.0.113.3', '0177.0.0.1', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '2001:db8::1', '8.8.8.8@localhost', 'example.com']) assert.equal(isPublicIp(ip), false, ip);

@@ -18,8 +18,9 @@ export function scopePeersByVersion(nodes: NodeRecord[]) {
 
 // A pre-release on GitHub vouches for itself and for earlier pre-releases of the
 // same version: once rc2 is out, peers still on rc1 are not an unknown version.
-const isKnownPrerelease = (version: string, prerelease: Release | null) => !!prerelease && version.includes('-') &&
-  version.split('-')[0] === prerelease.version.split('-')[0] && compareVersions(version, prerelease.version) <= 0;
+const core = (version: string) => version.match(/\d+\.\d+\.\d+/)?.[0];
+const isKnownPrerelease = (version: string, prerelease: Release | null) => !!prerelease &&
+  core(version) === core(prerelease.version) && compareVersions(version, prerelease.version) <= 0;
 
 export function versionSummary(nodes: NodeRecord[], release: Release | null, prerelease: Release | null = null) {
   const known = nodes.filter(n => !isDiscoveryOnly(n) && n.version !== null);
@@ -33,5 +34,5 @@ export function versionSummary(nodes: NodeRecord[], release: Release | null, pre
   const count = target ? running(target) : 0;
   return { target, kind: release && !observed ? 'published' as const : 'observed' as const,
     count, denominator: known.length, percent: known.length ? Math.round(count / known.length * 100) : null,
-    ...(testing ? { prerelease: { version: highest, count: running(highest) } } : {}) };
+    ...(testing ? { prerelease: { version: highest.split('+')[0], count: running(highest) } } : {}) };
 }
