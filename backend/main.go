@@ -197,9 +197,9 @@ func supersedes(old, n Node) bool {
 		// Nor does a peer listed without a name.
 		return false
 	case old.Evidence == "p2p":
-		// A handshake outranks a peer's report, unless the node has since dropped
-		// the version from its name: it probably upgraded.
-		return old.Version != nil && n.Version == nil
+		// A handshake outranks a peer's report, unless only one of them carries a
+		// version. The announced name has then changed, probably with an upgrade.
+		return (old.Version == nil) != (n.Version == nil)
 	}
 	return true
 }

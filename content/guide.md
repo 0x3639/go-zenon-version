@@ -78,7 +78,7 @@ The independent Observer and correlation analysis have been removed. The dashboa
 | Peer advertised | Another node included this identity and advertised name in its peer report. | A referral is not our own successful connection. |
 | Neighbor discovered | The identity appeared in discovery results; a version may be unavailable. | Discovery alone does not establish a successful TCP hello or a known version. |
 
-A version from **Direct RPC** is kept when later reports carry no version, with `lastSeen` left at the RPC observation, and expires 24 hours after it. A version known only from an announced name is not kept: a node that announced `v0.0.10 znn-node` and now announces `znn-node` has probably upgraded, so it becomes unknown. A handshake outranks what other peers report, so a node that upgrades behind a closed port can stay unknown until its last handshake is 24 hours old.
+A version from **Direct RPC** is kept when later reports carry no version, with `lastSeen` left at the RPC observation, and expires 24 hours after it. A version known only from an announced name is not kept: a node that announced `v0.0.10 znn-node` and now announces `znn-node` has probably upgraded, so it becomes unknown. A handshake outranks what other peers report, unless only one of them carries a version: the name has then changed, and the newer report is used. A node that upgrades behind a closed port therefore shows its version as soon as a seed's peer list does.
 
 `lastDiscoveryAt`, when present, records a direct authenticated UDP response. It is separate from the TCP handshake result. The service does not synchronize blocks or complete the chain-status exchange to validate a genesis hash.
 
