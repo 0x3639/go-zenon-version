@@ -16,12 +16,22 @@ export function scopePeersByVersion(nodes: NodeRecord[]) {
   return { visible, hidden };
 }
 
-export function versionSummary(nodes: NodeRecord[], release: Release | null) {
+// A pre-release on GitHub vouches for itself and for earlier pre-releases of the
+// same version: once rc2 is out, peers still on rc1 are not an unknown version.
+const isKnownPrerelease = (version: string, prerelease: Release | null) => !!prerelease && version.includes('-') &&
+  version.split('-')[0] === prerelease.version.split('-')[0] && compareVersions(version, prerelease.version) <= 0;
+
+export function versionSummary(nodes: NodeRecord[], release: Release | null, prerelease: Release | null = null) {
   const known = nodes.filter(n => !isDiscoveryOnly(n) && n.version !== null);
+  const running = (version: string) => known.filter(n => compareVersions(n.version!, version) === 0).length;
   const highest = known.map(n => n.version!).sort(compareVersions).at(-1);
   const newerObserved = !!highest && (!release || compareVersions(highest, release.version) > 0);
-  const target = newerObserved ? highest : release?.version;
-  const count = target ? known.filter(n => compareVersions(n.version!, target) === 0).length : 0;
-  return { target, kind: release && !newerObserved ? 'published' as const : 'observed' as const,
-    count, denominator: known.length, percent: known.length ? Math.round(count / known.length * 100) : null };
+  // A few testers on a release candidate must not replace the adoption headline.
+  const testing = newerObserved && release && isKnownPrerelease(highest, prerelease);
+  const observed = newerObserved && !testing;
+  const target = observed ? highest : release?.version;
+  const count = target ? running(target) : 0;
+  return { target, kind: release && !observed ? 'published' as const : 'observed' as const,
+    count, denominator: known.length, percent: known.length ? Math.round(count / known.length * 100) : null,
+    ...(testing ? { prerelease: { version: highest, count: running(highest) } } : {}) };
 }

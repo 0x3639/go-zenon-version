@@ -8,6 +8,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/inconshreveable/log15 v0.0.0-20201112154412-8562bdadbbac
 	github.com/zenon-network/go-zenon v0.0.9-alphanet
+	golang.org/x/mod v0.22.0
 )
 
 require (

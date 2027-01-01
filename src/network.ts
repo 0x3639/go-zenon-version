@@ -48,6 +48,8 @@ export interface Snapshot {
   sources: SourceResult[];
   limited: boolean;
   release: Release | null;
+  /** A go-zenon pre-release newer than `release`; absent when there is none. */
+  prerelease?: Release | null;
   scanning?: boolean;
   pillarCount?: number | null;
   pillarCountCheckedAt?: string;
@@ -300,7 +302,9 @@ export function mergeSnapshots(saved: Snapshot | null, fresh: Snapshot): Snapsho
   }
   const sources = new Map(saved.sources.map(s => [s.endpoint, s]));
   fresh.sources.forEach(s => sources.set(s.endpoint, s));
-  return { ...fresh, nodes: [...nodes.values()], sources: [...sources.values()], release: fresh.release ?? saved.release };
+  // A pre-release is only meaningful beside the published release it was compared with.
+  const { release, prerelease } = fresh.release ? fresh : saved;
+  return { ...fresh, nodes: [...nodes.values()], sources: [...sources.values()], release, prerelease };
 }
 
 export function parseSnapshot(value: unknown): Snapshot {
@@ -324,7 +328,8 @@ export function parseSnapshot(value: unknown): Snapshot {
   }
   for (const source of value.sources) if (!object(source) || typeof source.endpoint !== 'string' || !['ok', 'error'].includes(String(source.status)))
     throw new Error('Invalid saved source.');
-  if (value.release !== null && value.release !== undefined && (!object(value.release) || !parseVersion(value.release.version))) throw new Error('Invalid release.');
+  for (const release of [value.release, value.prerelease])
+    if (release !== null && release !== undefined && (!object(release) || !parseVersion(release.version))) throw new Error('Invalid release.');
   if (value.crawl !== undefined && (!object(value.crawl) ||
     !['candidates', 'pending', 'attempted', 'confirmed', 'uniqueIPs', 'confirmedIPs', 'completedPasses'].every(k => Number.isInteger((value.crawl as Record<string, unknown>)[k]) && Number((value.crawl as Record<string, unknown>)[k]) >= 0) ||
     typeof value.crawl.capped !== 'boolean')) throw new Error('Invalid crawl progress.');

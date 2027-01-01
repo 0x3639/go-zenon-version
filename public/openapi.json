@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Zenon Observatory Discovery API",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "Read-only observations, not a full network census. Version strings are self-reported; unsuccessful handshakes do not prove a peer is offline. Cache peer data and normally poll at most once per minute; momentum projections may be polled every ten seconds and production history every thirty seconds."
   },
   "servers": [
@@ -635,6 +635,10 @@
                 "type": "null"
               }
             ]
+          },
+          "prerelease": {
+            "$ref": "#/components/schemas/Release",
+            "description": "Newest zenon-network/go-zenon pre-release, present only while it is newer than release."
           },
           "scanning": {
             "type": "boolean"

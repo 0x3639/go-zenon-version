@@ -79,3 +79,14 @@ test('CSV export quotes data and neutralizes spreadsheet formulas', async () => 
   assert.ok(csv.includes('"\'=HYPERLINK(""bad"")"'));
   assert.ok(csv.includes('last_seen_utc'));
 });
+test('pre-release metadata is optional, validated, and kept with its published release', async () => {
+  const rpc: Rpc = async (_, method) => method === 'stats.processInfo' ? { version: 'v0.0.10' } : { peers: [], self: peer('b') };
+  const scan = await scanNetwork({ seeds: [seed], rpc, mode: 'browser' });
+  const release = (version: string) => ({ version, tag: version, url: 'https://github.com/zenon-network', checkedAt: scan.generatedAt });
+  const saved = { ...scan, release: release('v0.0.10'), prerelease: release('v1.0.0-rc1') };
+  for (const prerelease of [undefined, null, release('v1.0.0-rc1')]) assert.doesNotThrow(() => parseSnapshot({ ...saved, prerelease }));
+  for (const prerelease of ['v1.0.0-rc1', {}, { version: 'candidate' }]) assert.throws(() => parseSnapshot({ ...saved, prerelease }), /Invalid release/);
+  assert.equal(mergeSnapshots(saved, scan).prerelease?.version, 'v1.0.0-rc1');
+  // The published release caught up, so the saved pre-release no longer applies.
+  assert.equal(mergeSnapshots(saved, { ...scan, release: release('v1.0.0') }).prerelease, undefined);
+});

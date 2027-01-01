@@ -74,11 +74,13 @@ The adoption card counts only peers with known versions. A version newer than th
 
 The discovery service and optional snapshot collector read releases from [zenon-network/go-zenon-releases](https://github.com/zenon-network/go-zenon-releases/releases), where v0.0.10 is published. Redeploy the discovery service in Coolify after this source correction. Cached metadata from the old `go-zenon` repository is refreshed on the next scan instead of waiting for the 24-hour cache interval; a failed lookup retains its previous value and timestamp for retry. The independent Observer needs no redeploy.
 
+Release candidates are published only in [zenon-network/go-zenon](https://github.com/zenon-network/go-zenon/releases), and GitHub's `latest` endpoint never returns a pre-release. The discovery service therefore reads that repository's release list too and adds an optional `prerelease` field while the highest pre-release there is newer than the published one. Both lookups share the 24-hour cache, 8-second timeout, and size limit, and a failed lookup keeps the previous value. When the highest observed version is that pre-release, or an earlier pre-release of the same version, the card keeps **Published release adoption** and shows the pre-release with its peer count on a separate line. Any other newer version still takes the headline. The optional snapshot collector does not read pre-releases. Redeploy the discovery service in Coolify to enable the field; until then the dashboard behaves as before.
+
 ### API
 
 | Route | Result |
 | --- | --- |
-| `GET /api/v1/network` | Full snapshot: nodes, source successes/failures, scan state, release metadata |
+| `GET /api/v1/network` | Full snapshot: nodes, source successes/failures, scan state, release and optional pre-release metadata |
 | `GET /api/v1/nodes` | `{ generatedAt, nodes }` |
 | `GET /api/v1/ips` | `{ generatedAt, ips }`: one record per observed public IP, with all node identities and direct-connection counts |
 | `GET /api/v1/production` | Persistent per-pillar counts, coverage, interval statistics, and latest 25 headers |
@@ -90,6 +92,8 @@ The discovery service and optional snapshot collector read releases from [zenon-
 Endpoints support HEAD and OPTIONS. Data responses use ETags and 30-second caching. There is no public scan trigger, target parameter, or mutation API. Anyone can read the public data; CORS controls which browser origins can consume it, not authentication.
 
 Node fields include `id` (128-character public key), `ip`, `name`, `version` (nullable), `reportedVersions`, `evidence`, `sources`, `rpcEndpoints`, `firstSeen`, `lastSeen`, and P2P ports. Evidence is `p2p`, `rpc`, `peer`, or `discovery`. Optional `handshake` records contain `status` (`confirmed` or `failed`), the checked `ip` and `port`, `attemptedAt`, `lastSuccessAt`, and an error for unsuccessful attempts. `lastDiscoveryAt` records an authenticated UDP response. Referrals cannot refresh direct proof; changing an address or port requires a new check. Failed retries preserve earlier successful timestamps and advertised peers, since NAT, firewalls, connection limits, and peer policy can block inbound access. Versions are self-reported; authenticated P2P identity does not prove the running binary.
+
+A version read from a node's own RPC outlives later reports that carry no version, because v1.0.0-rc1 announces only `znn-node` to its peers. Those reports do not refresh `lastSeen`, so the version expires 24 hours after the last RPC read. A version that came only from an announced name is dropped once the node announces a name without one. A bare `znn-node` never implies a version.
 
 Peer identities and endpoint attempts are deduplicated separately. The IP endpoint and **Unique IPs** CSV export group addresses while preserving distinct keys behind the same IP. The frontend can filter by P2P result and shows observed unique IPs separately from candidate counts. Listed but unobserved bootstrap endpoints remain in the crawl ledger and never inflate the observed-node count.
 
