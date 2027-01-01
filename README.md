@@ -193,6 +193,12 @@ nodebox npm run collect
 
 The collector uses bounded requests to discovered **public IPs** on port 35997. It refuses redirects and private/reserved destinations and retains the previous file when every seed fails. HTTPS/WSS seeds validate certificates; peer HTTP responses are untrusted self-reports. Use the Coolify service for non-RPC peers.
 
+## Appearance
+
+The dashboard and guide use [Fluid Plasma](https://fp.zenon.community/) design tokens (MIT), vendored with their license in `public/fluid-plasma.css`. Component styles in `src/*.css` and `public/guide.css` take every color, radius, and type size from those tokens. Giphurs and CodexMono (SIL OFL 1.1) are served from `public/fonts/`, so the page makes no third-party font requests.
+
+The page follows the system's light or dark setting until a visitor picks one with the header button; the choice is stored in that browser. Version colors are assigned newest first from a four-color set checked for contrast and color-vision separation on the dark panels. Further versions share one gray, and unknown versions use a darker gray.
+
 ## Coverage and references
 
 One seed's connected peers are only one neighborhood. UDP `findnode` returns a bounded set of neighbors near a target, not the entire network. Nodes may be private, offline, behind NAT, at capacity, or unwilling to complete a handshake. Running over time improves coverage; an exact total is unknowable from this crawler. Multiple pillar registrations are not equivalent to peer identities, and regular/sentinel nodes also participate.
