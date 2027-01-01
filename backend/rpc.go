@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/mod/semver"
 )
 
 type rpcPeer struct {
@@ -150,35 +151,47 @@ func readSeed(ctx context.Context, address string) ([]Node, Source) {
 const releaseAPI = "https://api.github.com/repos/zenon-network/go-zenon-releases/releases/latest"
 const releaseTagURL = "https://github.com/zenon-network/go-zenon-releases/releases/tag/"
 
-func releaseNeedsRefresh(release *Release, at time.Time) bool {
-	// A deployment changing the source must not retain a fresh cache from the old repository.
-	if release == nil || !strings.HasPrefix(release.URL, releaseTagURL) {
-		return true
-	}
-	checked, err := time.Parse(time.RFC3339, release.CheckedAt)
+// Release candidates are published only in the source repository, and GitHub's
+// "latest" endpoint never returns a pre-release, so read its release list.
+const prereleaseAPI = "https://api.github.com/repos/zenon-network/go-zenon/releases?per_page=20"
+const prereleaseTagURL = "https://github.com/zenon-network/go-zenon/releases/tag/"
+
+type githubRelease struct {
+	Name       string `json:"name"`
+	Tag        string `json:"tag_name"`
+	Prerelease bool   `json:"prerelease"`
+}
+
+func lookupDue(checkedAt string, at time.Time) bool {
+	checked, err := time.Parse(time.RFC3339, checkedAt)
 	return err != nil || at.Before(checked) || at.Sub(checked) >= 24*time.Hour
 }
 
-func latestRelease(ctx context.Context) *Release {
-	return fetchLatestRelease(ctx, &http.Client{Timeout: 8 * time.Second})
+func releaseNeedsRefresh(release *Release, at time.Time) bool {
+	// A deployment changing the source must not retain a fresh cache from the old repository.
+	return release == nil || !strings.HasPrefix(release.URL, releaseTagURL) || lookupDue(release.CheckedAt, at)
 }
 
-func fetchLatestRelease(ctx context.Context, client *http.Client) *Release {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, releaseAPI, nil)
+func fetchGitHub(ctx context.Context, client *http.Client, address string, target any) bool {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil
+		return false
 	}
 	defer response.Body.Close()
-	if response.StatusCode != 200 {
-		return nil
-	}
-	var result struct {
-		Name string `json:"name"`
-		Tag  string `json:"tag_name"`
-	}
-	if json.NewDecoder(io.LimitReader(response.Body, 1_000_000)).Decode(&result) != nil {
+	return response.StatusCode == 200 && json.NewDecoder(io.LimitReader(response.Body, 1_000_000)).Decode(target) == nil
+}
+
+func githubClient() *http.Client { return &http.Client{Timeout: 8 * time.Second} }
+
+func latestRelease(ctx context.Context) *Release {
+	return fetchLatestRelease(ctx, githubClient())
+}
+
+func fetchLatestRelease(ctx context.Context, client *http.Client) *Release {
+	var result githubRelease
+	if !fetchGitHub(ctx, client, releaseAPI, &result) {
 		return nil
 	}
 	v := version(result.Name)
@@ -189,4 +202,42 @@ func fetchLatestRelease(ctx context.Context, client *http.Client) *Release {
 		return nil
 	}
 	return &Release{*v, result.Tag, releaseTagURL + url.PathEscape(result.Tag), now()}
+}
+
+// fetchLatestPrerelease returns the highest pre-release, or nil if there is
+// none. It reports false if the lookup failed, which says nothing either way.
+func fetchLatestPrerelease(ctx context.Context, client *http.Client) (*Release, bool) {
+	var results []githubRelease
+	if !fetchGitHub(ctx, client, prereleaseAPI, &results) {
+		return nil, false
+	}
+	var latest *Release
+	for _, r := range results {
+		// The build stamps its tag as the node's version, so the tag comes before the title.
+		v := version(r.Tag)
+		if v == nil {
+			v = version(r.Name)
+		}
+		if !r.Prerelease || v == nil || r.Tag == "" {
+			continue
+		}
+		if latest == nil || semver.Compare(*v, latest.Version) > 0 {
+			latest = &Release{*v, r.Tag, prereleaseTagURL + url.PathEscape(r.Tag), now()}
+		}
+	}
+	return latest, true
+}
+
+// refreshPrerelease returns the pre-release to publish beside the published
+// release, or nil. It looks at most once a day and keeps current on failure.
+func (s *store) refreshPrerelease(ctx context.Context, client *http.Client, published, current *Release, at time.Time) *Release {
+	if published != nil && lookupDue(s.prereleaseCheckedAt, at) {
+		if found, ok := fetchLatestPrerelease(ctx, client); ok {
+			current, s.prereleaseCheckedAt = found, at.UTC().Format(time.RFC3339)
+		}
+	}
+	if published == nil || current == nil || semver.Compare(current.Version, published.Version) <= 0 {
+		return nil
+	}
+	return current
 }

@@ -72,6 +72,28 @@ test('post-spork scope excludes older peers from overview, explorer, seed marker
   await expect(page.locator('#peers .count-label')).toHaveText('18');
 });
 
+test('a known pre-release is shown beside published-release adoption', async ({ page }, info) => {
+  await page.clock.install({ time: new Date(at) });
+  const peers = nodes.slice(0, 64).map((n, i) => i === 0 ? { ...n, name: 'v1.0.0-rc1 znn-node', version: 'v1.0.0-rc1', reportedVersions: ['v1.0.0-rc1'], evidence: 'rpc' } : n);
+  const tag = (repository: string, version: string) => ({ version, tag: version, url: `https://github.com/zenon-network/${repository}/releases/tag/${version}`, checkedAt: at });
+  const snapshot = { schemaVersion: 1, mode: 'discovery', generatedAt: at, nodes: peers, sources: [], release: tag('go-zenon-releases', 'v0.0.10'), prerelease: tag('go-zenon', 'v1.0.0-rc1') };
+  await page.route('**/data/network.json', route => route.fulfill({ json: snapshot }));
+  await page.route(`${discovery}/**`, route => route.request().url().endsWith('/network') ? route.fulfill({ json: snapshot }) : route.fulfill({ status: 503, body: '{}' }));
+  await page.goto('/');
+  const card = page.getByRole('region', { name: 'Network statistics' }).locator('.stat').nth(2);
+  await expect(card).toContainText('Published release adoption');
+  await expect(card.locator('.version-pill')).toHaveText('v0.0.10');
+  await expect(card).toContainText('46 of 51 peers with a known version');
+  await expect(card).toContainText('Pre-release v1.0.0-rc1: 1 peer');
+  await expect(page.locator('.release-source')).toContainText('GitHub published release: v0.0.10 · checked just now. Pre-release: v1.0.0-rc1 · checked just now.');
+  await expect(page.locator('.release-source')).not.toContainText('A newer version is advertised');
+  await expect(page.locator('.release-source').getByRole('link', { name: 'v1.0.0-rc1' })).toHaveAttribute('href', 'https://github.com/zenon-network/go-zenon/releases/tag/v1.0.0-rc1');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+  await page.getByRole('region', { name: 'Network statistics' }).evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: `.qa/prerelease-${info.project.name}.png` });
+});
+
 test('a saved snapshot containing only older versions explains its empty peer view', async ({ page }) => {
   await page.clock.install({ time: new Date(at) });
   const snapshot = { schemaVersion: 1, mode: 'discovery', generatedAt: at, nodes: [nodes[47]], sources: [], release: null };

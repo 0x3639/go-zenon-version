@@ -70,6 +70,7 @@ type Snapshot struct {
 	Sources              []Source       `json:"sources"`
 	Limited              bool           `json:"limited"`
 	Release              *Release       `json:"release"`
+	Prerelease           *Release       `json:"prerelease,omitempty"`
 	Scanning             bool           `json:"scanning"`
 	PillarCount          *int           `json:"pillarCount"`
 	PillarCountCheckedAt string         `json:"pillarCountCheckedAt,omitempty"`

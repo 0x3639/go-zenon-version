@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/crypto"
 )
@@ -120,5 +121,22 @@ func TestUniqueIPsKeepDistinctIdentitiesAndEndpointProof(t *testing.T) {
 	ips = uniqueIPs([]Node{a})
 	if ips[0].ConfirmedNodes != 0 || ips[0].LastSuccessAt != "" {
 		t.Fatal("old-address success confirmed a different endpoint")
+	}
+}
+
+// A node keeps the time of its RPC read while handshakes still succeed. Showing
+// it to the queue again must not make the endpoint look older than it is.
+func TestObserveDoesNotAgeCandidate(t *testing.T) {
+	key, _ := crypto.GenerateKey()
+	n := newNode(hex.EncodeToString(crypto.FromECDSAPub(&key.PublicKey)[1:]), "8.8.8.8", "", "seed", "rpc")
+	f := newFrontier()
+	f.observe(n)
+	f.take(1)
+	f.finish(n, true, now())
+	n.LastSeen = time.Now().UTC().Add(-25 * time.Hour).Format(time.RFC3339)
+	f.observe(n)
+	f.beginPass()
+	if len(f.Pending) != 1 {
+		t.Fatal("dropped an endpoint that just completed a handshake")
 	}
 }

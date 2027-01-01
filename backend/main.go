@@ -74,6 +74,10 @@ type store struct {
 	snapshot         Snapshot
 	body, nodes, ips []byte
 	etag             string
+
+	// Last successful pre-release lookup, kept apart from the result because
+	// usually there is none to publish. Used only by the scan goroutine.
+	prereleaseCheckedAt string
 }
 
 func (s *store) publish(snapshot Snapshot) {
@@ -171,6 +175,35 @@ func handler(data *store, origins map[string]bool) http.Handler {
 	})
 }
 
+// supersedes reports whether n replaces or refreshes the version evidence in old.
+// When it does not, old keeps its LastSeen, so its version still expires.
+func supersedes(old, n Node) bool {
+	if n.Evidence == "rpc" {
+		return true
+	}
+	if old.Evidence == "rpc" {
+		// v1.0.0-rc1 announces only "znn-node", so a report without a version
+		// does not contradict what the node's own RPC said.
+		return n.Version != nil
+	}
+	switch {
+	case n.Evidence == "p2p":
+		return true
+	case n.Evidence == "discovery":
+		// A referral says nothing about software. Refreshing a name it did not
+		// carry would keep an outdated handshake ahead of peers' reports for good.
+		return old.Evidence == "discovery"
+	case n.Name == "" && old.Name != "":
+		// Nor does a peer listed without a name.
+		return false
+	case old.Evidence == "p2p":
+		// A handshake outranks a peer's report, unless the node has since dropped
+		// the version from its name: it probably upgraded.
+		return old.Version != nil && n.Version == nil
+	}
+	return true
+}
+
 func mergeNode(nodes map[string]Node, n Node) {
 	old, ok := nodes[n.ID]
 	if !ok {
@@ -191,8 +224,7 @@ func mergeNode(nodes map[string]Node, n Node) {
 	if n.UDP != 0 {
 		old.UDP = n.UDP
 	}
-	// A referral does not make an older direct version observation fresh.
-	if (n.Evidence == "discovery" && old.Version != nil) || (n.Evidence == "peer" && old.Evidence == "p2p") {
+	if !supersedes(old, n) {
 		nodes[n.ID] = old
 		return
 	}
@@ -237,6 +269,18 @@ func recordHandshake(nodes map[string]Node, candidate Node, name string, err err
 	nodes[n.ID] = n
 }
 
+// recentNodes drops observations older than 24 hours. A version held through
+// reports that could not refresh it ends here.
+func recentNodes(saved []Node, at time.Time) map[string]Node {
+	nodes := map[string]Node{}
+	for _, n := range saved {
+		if t, e := time.Parse(time.RFC3339, n.LastSeen); e == nil && at.Sub(t) < 24*time.Hour {
+			nodes[n.ID] = n
+		}
+	}
+	return nodes
+}
+
 type probeResult struct {
 	node           Node
 	neighbors      []Node
@@ -249,24 +293,19 @@ func runScan(ctx context.Context, c config, key *ecdsa.PrivateKey, data *store, 
 	defer cancel()
 	old := data.current()
 	crawl.beginPass()
-	nodes := map[string]Node{}
+	nodes := recentNodes(old.Nodes, time.Now())
 	sources := []Source{}
 	started := now()
 	limited := false
-	release := old.Release
+	release, prerelease := old.Release, old.Prerelease
 	pillarCount, pillarChecked := old.PillarCount, old.PillarCountCheckedAt
-	for _, n := range old.Nodes {
-		if t, e := time.Parse(time.RFC3339, n.LastSeen); e == nil && time.Since(t) < 24*time.Hour {
-			nodes[n.ID] = n
-		}
-	}
 	publish := func(scanning bool) {
 		list := make([]Node, 0, len(nodes))
 		for _, n := range nodes {
 			list = append(list, n)
 		}
 		sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
-		data.publish(Snapshot{SchemaVersion: 1, StartedAt: started, GeneratedAt: now(), Mode: "discovery", Nodes: list, Sources: append([]Source{}, sources...), Limited: limited, Release: release, Scanning: scanning, PillarCount: pillarCount, PillarCountCheckedAt: pillarChecked, Crawl: crawl.progress()})
+		data.publish(Snapshot{SchemaVersion: 1, StartedAt: started, GeneratedAt: now(), Mode: "discovery", Nodes: list, Sources: append([]Source{}, sources...), Limited: limited, Release: release, Prerelease: prerelease, Scanning: scanning, PillarCount: pillarCount, PillarCountCheckedAt: pillarChecked, Crawl: crawl.progress()})
 	}
 	publish(true)
 	seedCtx, seedCancel := context.WithTimeout(ctx, c.budget/4)
@@ -299,6 +338,7 @@ func runScan(ctx context.Context, c config, key *ecdsa.PrivateKey, data *store, 
 			release = r
 		}
 	}
+	prerelease = data.refreshPrerelease(seedCtx, githubClient(), release, prerelease, time.Now())
 	publish(true)
 	for _, n := range nodes {
 		crawl.observe(n)
@@ -432,6 +472,9 @@ func main() {
 		}
 	}
 	data.publish(initial)
+	if initial.Prerelease != nil {
+		data.prereleaseCheckedAt = initial.Prerelease.CheckedAt
+	}
 	crawl, err := loadFrontier(c.dir)
 	if err != nil {
 		log.Fatal("cannot restore crawl queue: ", err)
