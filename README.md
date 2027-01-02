@@ -134,7 +134,7 @@ A single independent worker reads configured public RPC seeds, at most five page
 
 `/data/production.sqlite` (plus SQLite WAL files) stores every included header/interval, incremental per-producer aggregates, registry labels, and a transactional checkpoint. The same transaction updates records and counts, preventing duplicate totals after retries/restarts. Restarted history is stale until rechecked. Preserve the `/data` volume; history grows with produced momentums, and losing it requires a bounded rebuild. Database initialization failure is logged and leaves the existing peer/schedule services running. Production responses retain their original generated time on errors. Browser requests time out after 12 seconds, cap response bytes, skip hidden-page refreshes, and back off to 120 seconds on request errors.
 
-Pillar software stays **Unknown** unless the existing configured producing-address-to-peer-key link provides a fresh advertisement. Neither production counts nor inactivity create such a link. `PILLAR_PEERS_JSON` is unchanged. The schedule remains a projection; the reconstruction-mismatch warning was removed, while stale-feed warnings and the general projection explanation remain.
+Pillar software stays unknown unless the existing configured producing-address-to-peer-key link provides a fresh advertisement. Momentum watch shows versions only while a pillar in the loaded schedule has one. Neither production counts nor inactivity create such a link. `PILLAR_PEERS_JSON` is unchanged. The schedule remains a projection; the reconstruction-mismatch warning was removed, while stale-feed warnings and the general projection explanation remain.
 
 #### Deploy this update
 

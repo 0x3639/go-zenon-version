@@ -419,12 +419,13 @@
     grid-area: 1 / 1;
   }
 
-  .momentum-table td:nth-child(3) {
+  /* Present only while a pillar is linked to a peer. */
+  .momentum-table td:nth-child(3):not(:last-child) {
     grid-area: 1 / 2;
     justify-self: end;
   }
 
-  .momentum-table td:nth-child(4) {
+  .momentum-table td:last-child {
     grid-area: 2 / 2;
     justify-self: end;
   }
